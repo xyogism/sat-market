@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+/*
+ * Theme colours. With Tailwind v4, anything defined in @theme becomes a
+ * utility class: --color-btc -> `text-btc`, `bg-btc`, `border-btc`, ...
+ */
+@theme {
+  --color-btc: #f7931a; /* bitcoin orange */
+  --color-bg: #0b0b0f; /* page background */
+  --color-card: #15151c; /* panels */
+  --color-line: #26262f; /* borders */
+  --color-muted: #8b8b98; /* secondary text */
+  --color-up: #22c55e;
+  --color-down: #ef4444;
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html {
+  color-scheme: dark;
+}
+
+/*
+ * Native dropdowns: the open list of a <select> is drawn by the browser / OS, which ignored the page colours on some
+ * systems (grey text on white). Dark everywhere, with explicit colours on the options themselves.
+ */
+@layer base {
+  /* In the base layer so a select's own utility classes (bg-transparent, ...) still win on the closed control. */
+  select {
+    color-scheme: dark;
+    background-color: var(--color-bg);
+    color: #ededf0;
+  }
+}
+select option,
+select optgroup {
+  background-color: var(--color-card);
+  color: #ededf0;
+}
+select option:disabled {
+  color: var(--color-muted);
+}
+select option:checked {
+  background-color: #2a2a35;
+  color: #ffffff;
+}
+
+body {
+  background: var(--color-bg);
+  color: #ededf0;
+}

@@ -1,0 +1,128 @@
+# Production stack for Sat Market:   docker compose up -d
+#
+#   caddy  -> public HTTPS on ports 80/443, proxies to web
+#   web    -> Next.js app (port 3000, internal only)
+#   worker -> fetches prices into the database
+#   db     -> Postgres 16 + TimescaleDB (internal only, NOT exposed publicly)
+#
+# Settings come from the .env file next to this file (copy .env.example).
+# For local development see docker-compose.dev.yml and the README.
+
+services:
+  db:
+    image: timescale/timescaledb:latest-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: satmarket
+      POSTGRES_DB: satmarket
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # Skip the image's automatic tuning; we set memory explicitly below.
+      NO_TS_TUNE: "true"
+    # Postgres tuned for a small VPS (4 GB RAM shared with web, worker, caddy).
+    # Command-line -c flags override postgresql.conf.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB          # Postgres' own cache (~1/8 of RAM)
+      - -c
+      - effective_cache_size=1536MB   # hint: how much the OS will cache for us
+      - -c
+      - work_mem=16MB                 # per sort/hash operation
+      - -c
+      - maintenance_work_mem=128MB    # for VACUUM, CREATE INDEX, compression
+      - -c
+      - max_connections=40
+      - -c
+      - wal_buffers=16MB
+      - -c
+      - max_wal_size=1GB
+      - -c
+      - random_page_cost=1.1          # SSD storage
+      - -c
+      - max_worker_processes=8
+      - -c
+      - timescaledb.max_background_workers=4
+    shm_size: 256mb
+    # Postgres drops from root to the postgres user itself, so only block privilege escalation here.
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs only on the very first start (empty volume). See db/init.sql.
+      - ./db/init.sql:/docker-entrypoint-initdb.d/010_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U satmarket -d satmarket"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # No `ports:` on purpose: only other containers can reach the database.
+
+  worker:
+    build: ./worker
+    restart: unless-stopped
+    # Hardening: no extra privileges, no Linux capabilities, bounded process count.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://satmarket:${POSTGRES_PASSWORD}@db:5432/satmarket
+      BLS_API_KEY: ${BLS_API_KEY:-}
+      BACKFILL_MINUTE_DAYS: ${BACKFILL_MINUTE_DAYS:-30}
+      MINUTE_RETENTION_DAYS: ${MINUTE_RETENTION_DAYS:-35}
+      REFRESH_INTERVAL_SEC: ${REFRESH_INTERVAL_SEC:-60}
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    # Patch 53: a hard memory cap (no swap for this container) so a runaway request gets the web container killed and
+    # restarted instead of freezing the whole VPS. Node's heap stays below it (NODE_OPTIONS). On a 4 GB VPS:
+    # Postgres ~1 GB, web 1.5 GB, the rest for worker, caddy and the OS. Raise both together on a bigger box.
+    mem_limit: ${WEB_MEM_LIMIT:-1536m}
+    memswap_limit: ${WEB_MEM_LIMIT:-1536m}
+    # Hardening: no extra privileges, no Linux capabilities, bounded process count.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://satmarket:${POSTGRES_PASSWORD}@db:5432/satmarket
+      # Patch 53: V8 heap limit, ~2/3 of WEB_MEM_LIMIT (the rest: buffers, native memory).
+      NODE_OPTIONS: ${WEB_NODE_OPTIONS:---max-old-space-size=1024}
+    # Only reachable through caddy. (docker-compose.dev.yml publishes it locally.)
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE   # ports 80/443
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./sites:/etc/caddy/sites:ro   # extra hosts (*.caddy, git-ignored), imported by the Caddyfile
+      - caddy_data:/data       # certificates live here: keep this volume!
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

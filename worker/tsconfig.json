@@ -1,0 +1,16 @@
+{
+  // TypeScript settings for the worker. We run the code directly with `tsx`
+  // (no separate build step), so tsc is only used for type checking:
+  //   npm run typecheck
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler", // lets us write `import ... from "./db"` without ".js"
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

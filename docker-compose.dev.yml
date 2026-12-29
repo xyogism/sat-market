@@ -1,0 +1,18 @@
+# Local development additions. Use together with the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
+#
+# This publishes Postgres on localhost:5432 (only on 127.0.0.1, never on the
+# public interface) so `npm run dev` in /web and the worker scripts in
+# /worker can connect to it from your machine.
+#
+# To try the whole stack locally without Caddy/HTTPS:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build db worker web
+#   open http://localhost:3000
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
+  web:
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"

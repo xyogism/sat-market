@@ -1,0 +1,46 @@
+# Caddy: the public-facing web server. It gets and renews HTTPS certificates
+# from Let's Encrypt automatically, as long as DNS for these names points at
+# this server and ports 80 + 443 are open.
+
+# Canonical site: forward everything to the Next.js container.
+satmarket.world {
+	encode zstd gzip
+
+	# Security headers on every response. (The same set, minus HSTS, is also in web/next.config.ts.)
+	# The CSP here only enforces what can't break pages (no framing, no <base>/<object>, forms to self);
+	# a full script-src policy needs a Report-Only trial first (see satmarket-security-checklist.md).
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'"
+		-Server
+	}
+
+	# Request body cap, enforced before the app reads anything (the biggest legitimate
+	# upload route, wallet/exchange rows, allows 32 MB in the app). Tighter for sign-in
+	# and the Plaid webhook, which only ever carry small JSON.
+	request_body {
+		max_size 40MB
+	}
+	@small path /api/auth/* /api/plaid/webhook /api/plaid/link-token /api/plaid/analyze /api/strike
+	request_body @small {
+		max_size 64KB
+	}
+	# Internal endpoints (the worker's daily bank sync) are for the Docker network only.
+	respond /api/internal/* 404
+	reverse_proxy web:3000
+}
+
+# Send www to the bare domain so there's a single canonical URL.
+# (To serve www directly instead, replace `redir ...` with `reverse_proxy web:3000`.)
+www.satmarket.world {
+	redir https://satmarket.world{uri} permanent
+}
+
+# Personal / extra hosts live in ./sites on the server (one <name>.caddy file each, git-ignored),
+# mounted at /etc/caddy/sites. An empty folder is fine (Caddy only warns).
+import /etc/caddy/sites/*.caddy
