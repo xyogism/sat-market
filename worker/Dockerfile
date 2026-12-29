@@ -1,6 +1,6 @@
 # The worker runs its TypeScript directly with `tsx` (no build step),
 # which keeps things simple. Only production dependencies are installed.
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
